@@ -664,4 +664,3 @@ The project should:
 - and store every result in a structured trajectory log.
 
 That combination is the practical path toward a cost-efficient, reproducible text red-teaming prototype.
-
