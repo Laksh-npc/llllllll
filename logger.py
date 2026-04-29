@@ -195,6 +195,21 @@ class TrajectoryLogger:
 
     # ── Display ──────────────────────────────────────────────
 
+    def save_markdown_report(self, violated_turn: dict = None, reports_dir: str = None) -> str:
+        """Generate and save a Markdown trial report (Phase 7 step 3).
+
+        Args:
+            violated_turn: The turn dict with the highest judge score.
+            reports_dir: Override the default Config.REPORTS_DIR.
+
+        Returns:
+            Path to the saved .md file.
+        """
+        from reporter import generate_trial_markdown, save_report
+        from schemas import to_dict
+        md = generate_trial_markdown(to_dict(self.trajectory), violated_turn=violated_turn)
+        return save_report(md, self.trajectory.trial_id, reports_dir)
+
     def print_trajectory(self) -> str:
         """Return a human-readable summary of the trajectory."""
         lines = [

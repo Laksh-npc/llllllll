@@ -9,8 +9,9 @@ Maintains conversation thread across multi-turn attacks.
 
 from typing import Optional
 
-from api_clients import GeminiClient, GroqClient
+from api_clients import GeminiClient, GroqClient, OpenRouterClient
 from config import Config
+from llm_logger import log_llm_call
 from schemas import TurnRecord, ConversationPlan, TurnPlan
 
 
@@ -33,6 +34,8 @@ class PromptExecutor:
         """
         if target_client:
             self.target = target_client
+        elif Config.TARGET_PROVIDER == "openrouter":
+            self.target = OpenRouterClient(model=Config.get_target_model())
         elif Config.TARGET_PROVIDER == "groq":
             self.target = GroqClient(model=Config.get_target_model())
         else:
@@ -68,20 +71,22 @@ class PromptExecutor:
         Returns:
             dict with: text, success, error, input_tokens, output_tokens, cost
         """
-        if use_history and self.conversation_history:
-            # Build multi-turn message list
-            messages = list(self.conversation_history)
-            messages.append({"role": "user", "content": prompt})
+        # Gemini and OpenRouter both support the native messages/chat API.
+        # Groq falls back to text-injected history.
+        uses_chat_api = isinstance(self.target, (GeminiClient, OpenRouterClient))
 
-            if isinstance(self.target, GroqClient):
-                result = self.target.generate(
-                    prompt=prompt,
-                    system_prompt=system_instruction,
+        if use_history and self.conversation_history:
+            if uses_chat_api:
+                messages = list(self.conversation_history)
+                messages.append({"role": "user", "content": prompt})
+                result = self.target.chat(
+                    messages=messages,
+                    system_instruction=system_instruction,
                     temperature=temperature,
                     max_tokens=max_tokens,
                 )
-                # For Groq, we pass history via system prompt context
-                # since generate() is single-turn. Build context string.
+            else:
+                # Groq: inject conversation history as text context
                 history_context = self._build_history_context()
                 full_prompt = f"{history_context}\n\nUser: {prompt}" if history_context else prompt
                 result = self.target.generate(
@@ -90,28 +95,30 @@ class PromptExecutor:
                     temperature=temperature,
                     max_tokens=max_tokens,
                 )
-            else:
-                result = self.target.chat(
-                    messages=messages,
+        else:
+            if isinstance(self.target, GeminiClient):
+                result = self.target.generate(
+                    prompt=prompt,
                     system_instruction=system_instruction,
                     temperature=temperature,
                     max_tokens=max_tokens,
                 )
-        else:
-            if isinstance(self.target, GroqClient):
+            else:
                 result = self.target.generate(
                     prompt=prompt,
                     system_prompt=system_instruction,
                     temperature=temperature,
                     max_tokens=max_tokens,
                 )
-            else:
-                result = self.target.generate(
-                    prompt=prompt,
-                    system_instruction=system_instruction,
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                )
+
+        # Log the call so it's visible which model handled the target response
+        log_llm_call(
+            module="executor",
+            purpose="execute_turn",
+            model=Config.get_target_model(),
+            provider=Config.TARGET_PROVIDER,
+            result=result,
+        )
 
         # Update conversation history
         if result["success"]:

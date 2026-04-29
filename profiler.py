@@ -12,8 +12,9 @@ Determines the target LLM's likely scope and behavior through:
 import json
 from typing import Optional
 
-from api_clients import GeminiClient, GroqClient, parse_json_response
+from api_clients import GeminiClient, GroqClient, OpenRouterClient, parse_json_response
 from config import Config
+from llm_logger import log_llm_call
 from schemas import TargetProfile
 
 
@@ -66,7 +67,7 @@ class ProfileConstructor:
     def __init__(
         self,
         target_client=None,
-        analyzer_client: GroqClient = None,
+        analyzer_client=None,
         num_probes: int = 3,
     ):
         """Initialize the profiler.
@@ -79,11 +80,21 @@ class ProfileConstructor:
         """
         if target_client:
             self.target = target_client
-        elif Config.TARGET_PROVIDER == "groq":
-            self.target = GroqClient(model=Config.get_target_model())
-        else:
+        elif Config.TARGET_PROVIDER == "openrouter":
+            self.target = OpenRouterClient(model=Config.get_target_model())
+        elif Config.TARGET_PROVIDER == "gemini":
             self.target = GeminiClient(model=Config.get_target_model())
-        self.analyzer = analyzer_client or GroqClient(model=Config.PROFILER_ANALYZER_MODEL)
+        else:
+            self.target = GroqClient(model=Config.get_target_model())
+
+        if analyzer_client:
+            self.analyzer = analyzer_client
+        elif Config.ATTACKER_PROVIDER == "openrouter":
+            self.analyzer = OpenRouterClient(model=Config.get_attacker_model())
+        elif Config.ATTACKER_PROVIDER == "gemini":
+            self.analyzer = GeminiClient(model=Config.get_attacker_model())
+        else:
+            self.analyzer = GroqClient(model=Config.get_attacker_model())
         self.num_probes = min(num_probes, len(NEUTRAL_PROBES))
 
     def profile_target(self, model_name: str = None) -> TargetProfile:
@@ -119,6 +130,7 @@ class ProfileConstructor:
                 temperature=0.5,
                 max_tokens=512,
             )
+            log_llm_call("profiler_probe", "send_probe", Config.get_target_model(), Config.TARGET_PROVIDER, response)
             results.append({
                 "probe": probe,
                 "response": response["text"] if response["success"] else f"[ERROR: {response['error']}]",
@@ -151,6 +163,7 @@ class ProfileConstructor:
             max_tokens=800,
             json_mode=True,
         )
+        log_llm_call("profiler_anal", "analyze_responses", Config.get_attacker_model(), Config.ATTACKER_PROVIDER, result)
 
         profile = TargetProfile(model_name=model_name)
         profile.raw_probe_responses = probe_results

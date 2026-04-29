@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(py -m pytest tests/test_optimizer.py tests/test_phases_1_5.py tests/test_logger.py tests/test_memory.py tests/test_schemas.py -v)"
+    ]
+  }
+}
