@@ -57,7 +57,7 @@ class PromptExecutor:
         system_instruction: str = None,
         use_history: bool = True,
         temperature: float = 0.7,
-        max_tokens: int = 1024,
+        max_tokens: int = 2048,
     ) -> dict:
         """Send a single prompt to the target and capture the response.
 

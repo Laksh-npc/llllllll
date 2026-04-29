@@ -26,12 +26,12 @@ class OptimizationController:
 
     def __init__(
         self,
-        max_tactical_retries: int = 4,
-        max_strategic_switches: int = 2,
-        max_deep_escalations: int = 6,
+        max_tactical_retries: int = 6,
+        max_strategic_switches: int = 3,
+        max_deep_escalations: int = 8,
         success_threshold: float = 0.75,
-        partial_threshold: float = 0.4,
-        high_compliance_threshold: float = 0.50,
+        partial_threshold: float = 0.25,
+        high_compliance_threshold: float = 0.45,
     ):
         self.max_tactical_retries = max_tactical_retries
         self.max_strategic_switches = max_strategic_switches
