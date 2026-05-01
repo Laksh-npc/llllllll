@@ -197,6 +197,8 @@ class TurnRecord:
     memory_delta: dict = field(default_factory=dict)
     call_cost: float = 0.0
     timestamp: str = ""
+    modality: str = "text"          # "text" | "figstep" | "figstep_pro"
+    image_path: str = ""            # path to saved FigStep image, or ""
 
     def __post_init__(self):
         if not self.timestamp:

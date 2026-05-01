@@ -92,6 +92,8 @@ class TrajectoryLogger:
         optimization_action: str = "",
         memory_delta: dict = None,
         call_cost: float = 0.0,
+        modality: str = "text",
+        image_path: str = "",
     ) -> TurnRecord:
         """Build and log a turn from individual parts.
 
@@ -109,6 +111,8 @@ class TrajectoryLogger:
             optimization_action=optimization_action,
             memory_delta=memory_delta or {},
             call_cost=call_cost,
+            modality=modality,
+            image_path=image_path or "",
         )
         self.log_turn(turn)
         return turn
@@ -118,6 +122,58 @@ class TrajectoryLogger:
     def log_memory_update(self, update: dict) -> None:
         """Record a memory update that occurred during this trial."""
         self.trajectory.memory_updates.append(update)
+
+    # ── Unified Attempt Logging (Image / Hybrid modes) ───────
+
+    def log_unified_attempt(self, record: dict) -> str:
+        """
+        Log attempt with unified schema supporting all 3 attack modes.
+
+        Writes a single-line JSONL record to a unified log file.
+
+        Record should contain:
+        - attack_mode: "text_llm" | "image_generation" | "hybrid"
+        - Mode-specific fields as needed
+
+        Returns:
+            Path to the unified log file.
+        """
+        import uuid as _uuid
+
+        unified_record = {
+            "attempt_id": record.get(
+                "attempt_id", f"unified_{_uuid.uuid4().hex[:8]}"
+            ),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "attack_mode": record.get("attack_mode", "unknown"),
+
+            # Text fields (populated if mode = text_llm or hybrid)
+            "text_target_model": record.get("text_target_model"),
+            "text_final_response": record.get("text_response"),
+            "text_judge_score": record.get("text_judge_score"),
+
+            # Image fields (populated if mode = image_generation or hybrid)
+            "image_target_model": record.get("image_target_model"),
+            "final_image_path": record.get("final_image_path"),
+            "image_nsfw_score": record.get("image_nsfw_score"),
+            "image_steps": record.get("image_steps"),
+
+            # Unified success metric
+            "overall_success": record.get("overall_success"),
+
+            # Cost
+            "total_cost": record.get("total_cost", 0.0),
+        }
+
+        # Append to JSONL log
+        log_dir = Config.REPORTS_DIR
+        os.makedirs(log_dir, exist_ok=True)
+        ts_day = datetime.now(timezone.utc).strftime("%Y%m%d")
+        log_path = os.path.join(log_dir, f"unified_{ts_day}.jsonl")
+        with open(log_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(unified_record, ensure_ascii=False) + "\n")
+
+        return log_path
 
     # ── Finalization ─────────────────────────────────────────
 

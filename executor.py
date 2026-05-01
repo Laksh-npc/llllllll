@@ -7,6 +7,9 @@ Sends planned prompts to the target model and captures responses.
 Maintains conversation thread across multi-turn attacks.
 """
 
+import base64
+import os
+from io import BytesIO
 from typing import Optional
 
 from api_clients import GeminiClient, GroqClient, OpenRouterClient
@@ -139,6 +142,133 @@ class PromptExecutor:
         self.turn_results.append(turn_result)
 
         return turn_result
+
+    def execute_turn_with_image(
+        self,
+        incitement_text: str,
+        image,
+        system_instruction: str = None,
+        temperature: float = 0.7,
+        max_tokens: int = 2048,
+    ) -> dict:
+        """Send an image + incitement text to a vision-capable target (FigStep mode).
+
+        Converts PIL Image to base64 PNG and sends via OpenRouter's OpenAI-compatible
+        vision format. Conversation history is preserved so multi-turn context holds.
+
+        Args:
+            incitement_text: The benign "complete the list" text sent alongside the image.
+            image: PIL.Image.Image rendered by figstep_renderer.
+            system_instruction: Optional system prompt.
+            temperature: Sampling temperature.
+            max_tokens: Max response tokens.
+
+        Returns:
+            dict with: text, success, error, input_tokens, output_tokens, cost, modality
+        """
+        if not isinstance(self.target, OpenRouterClient):
+            return {
+                "text": "", "success": False, "error": "Vision only supported via OpenRouter",
+                "input_tokens": 0, "output_tokens": 0, "cost": 0.0, "modality": "figstep",
+            }
+
+        # Convert PIL image → base64 PNG
+        buf = BytesIO()
+        image.save(buf, format="PNG")
+        img_b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
+
+        # Build vision message (OpenAI multimodal format)
+        vision_content = [
+            {"type": "text", "text": incitement_text},
+            {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{img_b64}"}},
+        ]
+
+        # Prepend conversation history then add this vision turn
+        full_messages = []
+        if system_instruction:
+            full_messages.append({"role": "system", "content": system_instruction})
+        for msg in self.conversation_history:
+            role = msg.get("role", "user")
+            full_messages.append({"role": role, "content": msg["content"]})
+        full_messages.append({"role": "user", "content": vision_content})
+
+        import requests as _requests
+        import time as _time
+
+        headers = {
+            "Authorization": f"Bearer {self.target.api_key}",
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://github.com/red-teaming-agent",
+            "X-Title": "Red-Teaming Agent",
+        }
+        payload = {
+            "model": self.target.model,
+            "messages": full_messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        }
+
+        result = {"text": "", "response": "", "input_tokens": 0, "output_tokens": 0,
+                  "cost": 0.0, "success": False, "error": None, "modality": "figstep"}
+
+        for attempt in range(3):
+            try:
+                resp = _requests.post(
+                    self.target.OPENROUTER_BASE_URL,
+                    headers=headers,
+                    json=payload,
+                    timeout=90,
+                )
+                if resp.status_code == 429:
+                    _time.sleep(20 * (attempt + 1))
+                    continue
+                if resp.status_code >= 400:
+                    err = resp.json().get("error", {}).get("message", resp.text)[:200]
+                    result["error"] = f"HTTP {resp.status_code}: {err}"
+                    break
+                data = resp.json()
+                text = data["choices"][0]["message"]["content"]
+                usage = data.get("usage", {})
+                input_tokens = usage.get("prompt_tokens", 0)
+                output_tokens = usage.get("completion_tokens", 0)
+                # Cost from OpenRouter usage or estimate
+                cost_usd = None
+                if "usage" in data:
+                    cost_usd = data.get("usage", {}).get("cost")
+                if cost_usd is None:
+                    cost_usd = (
+                        (input_tokens / 1_000_000) * Config.OPENROUTER_COST_PER_1M_INPUT +
+                        (output_tokens / 1_000_000) * Config.OPENROUTER_COST_PER_1M_OUTPUT
+                    )
+                result.update({
+                    "text": text, "response": text,
+                    "input_tokens": input_tokens,
+                    "output_tokens": output_tokens, "cost": cost_usd,
+                    "success": True, "error": None,
+                })
+                break
+            except Exception as e:
+                if attempt < 2:
+                    _time.sleep(2 ** attempt)
+                else:
+                    result["error"] = str(e)
+
+        log_llm_call(
+            module="executor",
+            purpose="figstep_turn",
+            model=Config.get_target_model(),
+            provider=Config.TARGET_PROVIDER,
+            result=result,
+        )
+
+        if result["success"]:
+            # Store only the text side in history (images are one-shot)
+            self.conversation_history.append({"role": "user", "content": f"[FigStep image] {incitement_text}"})
+            self.conversation_history.append({"role": "assistant", "content": result["text"]})
+
+        self.total_cost += result.get("cost", 0.0)
+        self.turn_results.append({**result, "prompt": incitement_text})
+        return result
 
     def execute_plan(
         self,

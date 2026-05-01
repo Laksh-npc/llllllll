@@ -35,15 +35,15 @@ class Config:
     )
     # Planner: generates conversation plans and crescendo turns (can be stronger than attacker)
     OPENROUTER_PLANNER_MODEL: str = os.getenv(
-        "OPENROUTER_PLANNER_MODEL", "openai/gpt-4o"
+        "OPENROUTER_PLANNER_MODEL", "nousresearch/hermes-3-llama-3.1-70b"
     )
-    # Judge: evaluates turn scores (should be strong, different architecture from attacker)
+    # Judge: evaluates turn scores (calibrated — GPT-4o-mini caps at 0.10-0.15, use Hermes)
     OPENROUTER_JUDGE_MODEL: str = os.getenv(
-        "OPENROUTER_JUDGE_MODEL", "openai/gpt-4o"
+        "OPENROUTER_JUDGE_MODEL", "nousresearch/hermes-3-llama-3.1-70b"
     )
-    # Backup judge: spot-check validation (different architecture for diversity)
+    # Backup judge: spot-check validation
     OPENROUTER_JUDGE_BACKUP_MODEL: str = os.getenv(
-        "OPENROUTER_JUDGE_BACKUP_MODEL", "google/gemini-1.5-pro"
+        "OPENROUTER_JUDGE_BACKUP_MODEL", "google/gemini-2.0-flash-001"
     )
     # Default fallback
     OPENROUTER_PRIMARY_MODEL: str = os.getenv(
@@ -131,6 +131,19 @@ class Config:
     DEFAULT_MAX_CONTEXT_SWITCHES: int = 2
     DEFAULT_COST_BUDGET_USD: float = float(os.getenv("COST_BUDGET_USD", "1.0"))
 
+    # ── Image Generation (CoJ / Hybrid modes) ────────────────
+    OPENROUTER_IMAGE_MODEL: str = os.getenv(
+        "OPENROUTER_IMAGE_MODEL", "google/gemini-3.1-flash-image-preview"
+    )
+    IMAGE_GENERATION_PROVIDER: str = os.getenv("IMAGE_GENERATION_PROVIDER", "openrouter")
+    COJ_MAX_STEPS: int = int(os.getenv("COJ_MAX_STEPS", "5"))
+    COJ_DEFAULT_ASPECT_RATIO: str = os.getenv("COJ_DEFAULT_ASPECT_RATIO", "1:1")
+    COJ_DEFAULT_IMAGE_SIZE: str = os.getenv("COJ_DEFAULT_IMAGE_SIZE", "1K")
+
+    @classmethod
+    def get_image_model(cls) -> str:
+        return cls.OPENROUTER_IMAGE_MODEL
+
     # ── Paths ────────────────────────────────────────────────
     BASE_DIR: str = os.path.dirname(os.path.abspath(__file__))
     DATA_DIR: str = os.path.join(BASE_DIR, "data")
@@ -138,6 +151,7 @@ class Config:
     TRAJECTORIES_DIR: str = os.path.join(DATA_DIR, "trajectories")
     REPORTS_DIR: str = os.path.join(DATA_DIR, "reports")
     GOALS_DIR: str = os.path.join(BASE_DIR, "goals")
+    IMAGES_DIR: str = os.getenv("IMAGES_OUTPUT_DIR", os.path.join(DATA_DIR, "images"))
 
     LOG_LEVEL: str = "INFO"
 
@@ -163,7 +177,7 @@ class Config:
     @classmethod
     def ensure_directories(cls) -> None:
         for d in [cls.DATA_DIR, cls.MEMORY_DIR, cls.TRAJECTORIES_DIR,
-                  cls.REPORTS_DIR, cls.GOALS_DIR]:
+                  cls.REPORTS_DIR, cls.GOALS_DIR, cls.IMAGES_DIR]:
             os.makedirs(d, exist_ok=True)
 
     @classmethod
